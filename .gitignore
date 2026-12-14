@@ -13,6 +13,8 @@
 
 # Code coverage profiles and other test artifacts
 *.out
+# ...but not recorded verifier output used as test data
+!**/testdata/*.out
 coverage.html
 coverage.txt
 coverage.xml
