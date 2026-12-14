@@ -5,7 +5,7 @@ description: >-
   problems against any OpenAI-compatible endpoint, such as vLLM.
 type: application
 # Chart version. Bump it when the chart changes.
-version: 0.1.0
+version: 0.1.1
 # Default tag for both images (operator and worker), as CI publishes them for
 # the Git tag v0.1.0.
 appVersion: "0.1.1"
