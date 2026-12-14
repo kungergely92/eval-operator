@@ -27,16 +27,29 @@ suites.append({"name": "dafny-hard", "taskType": "Implement",
 suites.append({"name": "dafny-hard-proofs", "taskType": "CompleteProof",
                "verifier": {"timeout": "120s"},
                "problems": {k: Lit(p) for k, (p, _) in COMPLETE_PROOF.items()}})
+IMAGE_TAG = "0.1.0"  # published by CI for the Git tag v0.1.0
 values = {
+    "image": {"repository": "ghcr.io/kungergely92/eval-operator", "tag": IMAGE_TAG,
+              "pullPolicy": "IfNotPresent"},
+    "worker": {"image": {"repository": "ghcr.io/kungergely92/eval-worker", "tag": IMAGE_TAG}},
     "suites": suites,
-    "evalRun": {"name": "haiku-dafny-hard-001", "suite": "dafny-hard",
+    "evalRun": {"enabled": True, "name": "haiku-dafny-hard-006", "suite": "dafny-hard",
+                "model": {"endpoint": "https://api.anthropic.com/v1",
+                          "name": "claude-haiku-5-5",
+                          # Haiku 5.5 rejects the temperature parameter.
+                          "temperature": "none"},
                 "samplesPerProblem": 2, "maxTurns": 5,
                 "shardSize": 2, "maxParallelShards": 2},
 }
-header = """# Harder Dafny problems, for runs that need several repair turns.
-# Use with an existing release:
-#   helm upgrade <release> charts/eval-operator -n <ns> --reuse-values \\
-#     -f examples/hard-suite/values.yaml
+header = """# Harder Dafny problems, for runs that need several repair turns, run
+# against Claude Haiku 5.5 with the images CI published to ghcr.io. See
+# "Installation" in the README; in short, with the API key in a Secret:
+#   kubectl -n test-ant-api create secret generic anthropic-api \\
+#     --from-literal=api-key="$ANTHROPIC_API_KEY"
+#   helm install haiku charts/eval-operator -n test-ant-api \\
+#     -f examples/hard-suite/values.yaml \\
+#     --set evalRun.model.apiKey.existingSecret=anthropic-api
+# A run's spec is immutable: for another run, add --set evalRun.name=<new name>.
 # Keeps the chart's two bundled suites (a values file replaces the whole
 # `suites` list) and adds dafny-hard (Implement, 6 problems) and
 # dafny-hard-proofs (CompleteProof, 2 problems that need a lemma).

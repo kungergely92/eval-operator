@@ -7,6 +7,53 @@ An `EvalRun` sends each problem in an `EvalSuite` to a model (any
 OpenAI-compatible endpoint, such as vLLM), checks every answer with a verifier
 (currently Dafny), and reports how many samples verified.
 
+## Installation
+
+You need a Kubernetes cluster (1.25+), Helm 3, and an OpenAI-compatible model
+endpoint the cluster can reach. This example runs the hard problem suites in
+[`examples/hard-suite`](examples/hard-suite) against Claude Haiku 5.5, with the
+images CI publishes to ghcr.io. Commands run from the repository root.
+
+**1. CRDs.** On a cluster without them, `helm install` installs them from
+`charts/eval-operator/crds/`. To install them explicitly:
+
+```bash
+kubectl apply -f charts/eval-operator/crds/
+kubectl get crd | grep evals.kungergely92.dev
+```
+
+**2. Namespace and API key.** Keep the key in its own Secret rather than in
+Helm's values.
+
+```bash
+kubectl create namespace test-ant-api
+read -rs 'ANTHROPIC_API_KEY?API key: '; echo    # zsh; in bash: read -rsp 'API key: ' ANTHROPIC_API_KEY
+kubectl -n test-ant-api create secret generic anthropic-api \
+  --from-literal=api-key="$ANTHROPIC_API_KEY"
+```
+
+**3. Operator, suites and a run:**
+
+```bash
+helm install haiku charts/eval-operator -n test-ant-api \
+  -f examples/hard-suite/values.yaml \
+  --set evalRun.model.apiKey.existingSecret=anthropic-api
+```
+
+**4. Watch it:**
+
+```bash
+kubectl -n test-ant-api get evalruns -w
+kubectl -n test-ant-api describe evalrun haiku-dafny-hard-006
+```
+
+For your own endpoint, such as vLLM, override `evalRun.model.endpoint` and
+`evalRun.model.name`, and set `evalRun.model.temperature=""` so the worker's
+default temperatures apply (Haiku 5.5 rejects the parameter, hence `none` in
+the example). Without an API key, leave out the Secret and `existingSecret`.
+
+## EvalSuite and EvalRun
+
 A sample can be a single answer or a **session**: with `maxTurns` above 1,
 every answer that doesn't verify goes back to the model with the verifier's
 feedback, and the model repairs it, until it verifies or the turns run out.
@@ -27,9 +74,7 @@ EvalRun ──► operator ──► shard Job 0 ──► model endpoint ──
                     └──► ... (at most maxParallelShards at a time)
 ```
 
-## Status
-
-Weeks 1 and 2 of the roadmap are implemented:
+## What's implemented
 
 - `EvalRun` and `EvalSuite` APIs with validation, defaults, an immutable run spec and printer columns
 - the reconciler shards a suite, runs one Job per shard attempt (capped by `maxParallelShards`),
@@ -42,16 +87,12 @@ Weeks 1 and 2 of the roadmap are implemented:
 
 CI (`.github/workflows/eval-operator.yml`) runs the tests and builds both images on every
 push, and publishes them to GitHub Container Registry on version tags. `scripts/chaos.sh`
-has not been run yet; see the roadmap.
+has not been run yet; see the next steps.
 
 The operator doesn't serve models: point an `EvalRun` at any OpenAI-compatible endpoint you
 already run, such as vLLM.
 
-## Run it on your cluster
-
-You need a Kubernetes cluster (1.25+), Helm 3, and for a real evaluation an
-OpenAI-compatible model endpoint the cluster can reach, for example vLLM at
-`http://<service>.<namespace>.svc:8000/v1`. Commands run from the repository root.
+## More ways to run it
 
 **Smoke test, no GPU.** The worker image includes a deterministic fake model;
 the chart can deploy it and point a run at it:
@@ -153,7 +194,7 @@ kubectl get evalruns
 
 `make help` lists every target.
 
-## Design decisions so far
+## Design decisions
 
 | Decision | Why |
 |---|---|
@@ -204,45 +245,16 @@ line, ready to filter into a fine-tuning set).
 `evalrun_pass_rate{namespace,run}` and `eval_verifier_duration_seconds{namespace}`
 on the manager's metrics endpoint.
 
-Lessons carried over from `namespace-provisioner`: the API group is defined in
-one place, cleanup comes from owner references instead of annotations, failures
-show up in conditions, and there are tests from day one.
+## Next steps
 
-## Roadmap
+- Chaos tests in kind: `scripts/chaos.sh` (`make chaos`) is written but has not been run
+- Results in object storage (S3/MinIO) instead of a PVC
+- Per-turn counts in the `EvalRun` status (the workers already report `solvedAtTurn`)
+- Structured verifier feedback (location, failing obligation) instead of raw output
+- More tools than "verify" in a session, e.g. looking up lemmas or the current proof goals
+- A TLA+ spec of the shard lifecycle: every problem gets exactly one recorded result, even across operator restarts
+- A design doc (goals, non-goals, failure modes, trade-offs)
+- A demo run against a real model, with results in this README
 
-**Week 1: orchestration**
-- [x] Implement `plan.Shards` until `make test-plan` passes
-- [x] Reconcile steps 1–7 (see the comments in `evalrun_controller.go`)
-- [x] Enable `TestReconcile_CreatesShardJobs`, add tests for retries and parallelism limits
-- [x] Watch EvalSuites instead of polling for a missing suite (polling stays as a 30s safety net, and for a missing ConfigMap)
-- [x] Safe Job names for long run names (truncate + hash), also for the run label value
-
-**Week 2: real work**
-- [x] `eval-worker` (worker + Dafny CLI): prompt the model, run the verifier with a timeout, write results.
-      Tested end to end with real Dafny 4.11.0 and a fake model; `Dockerfile.worker` not built yet
-- [x] Reject cheating answers: `assume`, `{:axiom}`, `{:verify false}`; for `CompleteProof`, check the code itself is unchanged
-- [x] Harden the worker pod: CPU/memory limits, read-only root filesystem, non-root user
-      (not yet run in a cluster: Dafny's .NET runtime under a read-only root needs checking)
-- [x] Prometheus metrics: shards by state, verifier latency, pass rate
-- [ ] Chaos tests in kind: `scripts/chaos.sh` (`make chaos`) is written but has not been run
-- [ ] Results in object storage (S3/MinIO) instead of a PVC
-
-**Agentic sessions** (see the design decisions above)
-- [x] Repair loop: `maxTurns`, verifier feedback back to the model, verdict per turn
-- [x] Full transcripts per sample and a `sessions.jsonl` file per shard attempt
-- [ ] Per-turn counts in the `EvalRun` status (the workers already report `solvedAtTurn`)
-- [ ] Structured verifier feedback (location, failing obligation) instead of raw output
-- [ ] More tools than "verify" in a session, e.g. looking up lemmas or the current proof goals
-
-**Week 3: formal spec**
-- [ ] TLA+ spec of the shard lifecycle: every problem gets exactly one recorded result, even across operator restarts
-
-**Week 4: packaging**
-- [x] CI: tests, generated-file check, image builds; images published to GHCR on tags
-- [x] Helm chart with the fake model as a no-GPU smoke test
-- [ ] Design doc (goals, non-goals, failure modes, trade-offs)
-- [ ] Demo run against a real vLLM endpoint, README with results
-
-**Out of scope for now**
-- Serving models (a `ModelServer` CRD managing vLLM): the operator expects an
-  existing OpenAI-compatible endpoint
+**Out of scope for now:** serving models (a `ModelServer` CRD managing vLLM).
+The operator expects an existing OpenAI-compatible endpoint.
