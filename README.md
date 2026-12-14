@@ -14,6 +14,24 @@ endpoint the cluster can reach. This example runs the hard problem suites in
 [`examples/hard-suite`](examples/hard-suite) against Claude Haiku 5.5, with the
 images CI publishes to ghcr.io. Commands run from the repository root.
 
+> [!IMPORTANT]
+> **The worker image is linux/amd64 only.** Dafny publishes Linux release
+> builds for x64 only, so `ghcr.io/kungergely92/eval-worker` has no arm64
+> variant (the operator image has both). On arm64 nodes worker pods fail with
+> `ImagePullBackOff` (`no matching manifest for linux/arm64`).
+>
+> To test locally on ARM platform
+>
+> ```bash
+> minikube start --driver=docker --container-runtime=docker --cpus=4 --memory=8g
+> docker pull --platform linux/amd64 ghcr.io/kungergely92/eval-worker:0.1.1
+> minikube image load ghcr.io/kungergely92/eval-worker:0.1.1
+> ```
+>
+> Load the tag your values use (`worker.image.tag`, by default the chart's
+> `appVersion`). `minikube image load` warns that the image doesn't match the
+> node's architecture; that is expected.
+
 **1. CRDs.** On a cluster without them, `helm install` installs them from
 `charts/eval-operator/crds/`. To install them explicitly:
 
@@ -25,9 +43,10 @@ kubectl get crd | grep evals.kungergely92.dev
 **2. Namespace and API key.** Keep the key in its own Secret rather than in
 Helm's values.
 
+The example run uses the model Haiku from Anthropic, export your API key first to create a secret.
+
 ```bash
 kubectl create namespace test-ant-api
-read -rs 'ANTHROPIC_API_KEY?API key: '; echo    # zsh; in bash: read -rsp 'API key: ' ANTHROPIC_API_KEY
 kubectl -n test-ant-api create secret generic anthropic-api \
   --from-literal=api-key="$ANTHROPIC_API_KEY"
 ```
@@ -44,8 +63,53 @@ helm install haiku charts/eval-operator -n test-ant-api \
 
 ```bash
 kubectl -n test-ant-api get evalruns -w
-kubectl -n test-ant-api describe evalrun haiku-dafny-hard-006
+kubectl -n test-ant-api describe evalrun "<evalrun-name>"
 ```
+
+**5. Read the results.** Workers write full results to the `eval-results` PVC,
+one folder per run: `<run>/shard-NNN-attempt-N.json` (every sample, with its
+attempts and transcript) and `<run>/shard-NNN-attempt-N.sessions.jsonl` (one
+conversation per line). To get at them, start a pod that mounts the PVC:
+
+```bash
+kubectl -n test-ant-api apply -f - <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: results-reader
+spec:
+  containers:
+    - name: reader
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      volumeMounts:
+        - name: results
+          mountPath: /results
+          readOnly: true
+  volumes:
+    - name: results
+      persistentVolumeClaim:
+        claimName: eval-results
+EOF
+kubectl -n test-ant-api wait --for=condition=Ready pod/results-reader
+```
+
+Then list, read or copy the files:
+
+```bash
+kubectl -n test-ant-api exec results-reader -- ls -R /results
+kubectl -n test-ant-api exec results-reader -- \
+  cat /results/<evalrun-name>/shard-000-attempt-0.sessions.jsonl | jq .
+# Copy one run's folder to your machine:
+kubectl -n test-ant-api cp results-reader:/results/<evalrun-name> ./results/<evalrun-name>
+# When done:
+kubectl -n test-ant-api delete pod results-reader
+```
+
+Only a shard attempt that succeeds writes files, so a failed run may have
+files for some of its shards only. With a ReadWriteOnce volume on a multi-node
+cluster, the reader pod has to run on the same node as the workers, or after
+the run has finished. `helm uninstall` keeps the PVC, so results survive it.
 
 For your own endpoint, such as vLLM, override `evalRun.model.endpoint` and
 `evalRun.model.name`, and set `evalRun.model.temperature=""` so the worker's
