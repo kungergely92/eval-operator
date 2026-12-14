@@ -34,10 +34,24 @@ jobs:
 
       - name: Generated files are up to date
         run: |
-          if ! git diff --exit-code -- api config; then
-            echo "::error::Generated code or manifests differ from what is committed. Run 'make generate manifests' and commit the result."
+          if ! git diff --exit-code -- api config charts; then
+            echo "::error::Generated code or manifests (or their copies in the Helm chart) differ from what is committed. Run 'make generate manifests' and commit the result."
             exit 1
           fi
+
+      - uses: azure/setup-helm@v4
+
+      - name: Helm chart
+        run: |
+          helm lint charts/eval-operator --strict \
+            --set fakeModel.enabled=true --set evalRun.enabled=true
+          helm template evals charts/eval-operator \
+            --set fakeModel.enabled=true --set evalRun.enabled=true > /dev/null
+          helm template evals charts/eval-operator \
+            --set evalRun.enabled=true \
+            --set evalRun.model.endpoint=http://vllm.vllm.svc:8000/v1 \
+            --set evalRun.model.name=test-model \
+            --set evalRun.model.apiKey.value=test > /dev/null
 
       - name: Build binaries
         run: |
