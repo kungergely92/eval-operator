@@ -1,0 +1,12 @@
+out_of_resource.dfy(2,7): Error: Verification out of resource (SumUpTo)
+  |
+2 | method SumUpTo(n: nat) returns (s: nat)
+  |        ^^^^^^^
+
+out_of_resource.dfy(2,7): Error: Verification out of resource (SumUpTo)
+  |
+2 | method SumUpTo(n: nat) returns (s: nat)
+  |        ^^^^^^^
+
+
+Dafny program verifier finished with 0 verified, 0 errors, 2 out of resource

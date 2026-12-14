@@ -1,0 +1,11 @@
+parse_error.dfy(5,2): Error: missing semicolon at end of statement
+  |
+5 |   iff x < 0 { y := -x } else { y := x; }
+  |   ^^^
+
+parse_error.dfy(5,8): Error: invalid AssignStatement
+  |
+5 |   iff x < 0 { y := -x } else { y := x; }
+  |         ^
+
+2 parse errors detected in parse_error.dfy

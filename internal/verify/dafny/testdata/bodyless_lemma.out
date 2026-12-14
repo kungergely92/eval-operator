@@ -1,0 +1,8 @@
+bodyless_lemma.dfy(3,12): Warning: This ensures clause is part of a bodyless method. Add the {:axiom} attribute to it or the enclosing method to suppress this warning
+  |
+3 |   ensures x >= 0
+  |             ^^
+
+
+Dafny program verifier finished with 1 verified, 0 errors
+Compilation failed because warnings were found and --allow-warnings is false

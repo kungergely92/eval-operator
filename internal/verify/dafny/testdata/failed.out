@@ -1,0 +1,12 @@
+failed.dfy(5,0): Error: a postcondition could not be proved on this return path
+  |
+5 | {
+  | ^
+
+failed.dfy(3,12): Related location: this is the postcondition that could not be proved
+  |
+3 |   ensures y >= 0
+  |             ^^
+
+
+Dafny program verifier finished with 0 verified, 1 error

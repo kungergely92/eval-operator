@@ -1,0 +1,8 @@
+assume.dfy(6,2): Warning: assume statement has no {:axiom} annotation
+  |
+6 |   assume false;
+  |   ^^^^^^
+
+
+Dafny program verifier finished with 1 verified, 0 errors
+Compilation failed because warnings were found and --allow-warnings is false
