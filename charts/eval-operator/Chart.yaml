@@ -8,7 +8,7 @@ type: application
 version: 0.1.0
 # Default tag for both images (operator and worker), as CI publishes them for
 # the Git tag v0.1.0.
-appVersion: "0.1.0"
+appVersion: "0.1.1"
 # CEL validation rules in the CRDs (the immutable EvalRun spec) need 1.25+.
 kubeVersion: ">=1.25.0-0"
 home: https://github.com/kungergely92/eval-operator
