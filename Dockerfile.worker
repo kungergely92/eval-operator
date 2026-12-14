@@ -1,0 +1,44 @@
+# The worker image: the worker program plus the Dafny CLI (which bundles Z3).
+# It also contains /fake-model, a deterministic stand-in model server for
+# end-to-end and chaos tests (see cmd/fake-model).
+#
+# Build from the repository root:
+#   docker build -f Dockerfile.worker -t eval-worker:dev .
+# or `make docker-build-worker`.
+#
+# Dafny publishes Linux release builds for x64 only, so the image is
+# linux/amd64. On an Apple Silicon Mac, kind runs it under emulation (slow but
+# fine for tests). Keep DAFNY_VERSION in sync with
+# internal/verify/dafny/testdata/dafny-version.txt: verdicts are only reproducible
+# for one Dafny version.
+FROM --platform=$BUILDPLATFORM golang:1.25-bookworm AS builder
+WORKDIR /workspace
+COPY go.mod go.sum ./
+RUN go mod download
+COPY api/ api/
+COPY cmd/ cmd/
+COPY internal/ internal/
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/worker ./cmd/worker && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/fake-model ./cmd/fake-model
+
+FROM --platform=linux/amd64 debian:bookworm-slim AS dafny
+ARG DAFNY_VERSION=4.11.0
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip && \
+    curl -fsSL -o /tmp/dafny.zip \
+      "https://github.com/dafny-lang/dafny/releases/download/v${DAFNY_VERSION}/dafny-${DAFNY_VERSION}-x64-ubuntu-22.04.zip" && \
+    unzip -q /tmp/dafny.zip -d /opt
+
+FROM --platform=linux/amd64 debian:bookworm-slim
+# libicu: .NET globalization. Everything else Dafny needs is in the zip.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libicu72 && \
+    rm -rf /var/lib/apt/lists/*
+COPY --from=dafny /opt/dafny /opt/dafny
+COPY --from=builder /out/worker /out/fake-model /
+ENV PATH="/opt/dafny:${PATH}" \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1
+# Fails the build if Dafny can't start here (e.g. a missing .NET dependency).
+RUN dafny --version
+# Matches workerUID in internal/controller/job.go. The operator also runs the
+# pod with a read-only root filesystem and a writable /tmp (HOME=/tmp).
+USER 65532:65532
+ENTRYPOINT ["/worker"]

@@ -1,0 +1,187 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.20.0
+  name: evalsuites.evals.kungergely92.dev
+spec:
+  group: evals.kungergely92.dev
+  names:
+    kind: EvalSuite
+    listKind: EvalSuiteList
+    plural: evalsuites
+    shortNames:
+    - es
+    singular: evalsuite
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.taskType
+      name: Task
+      type: string
+    - jsonPath: .status.problemCount
+      name: Problems
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: EvalSuite is a set of verification problems that EvalRuns evaluate
+          models against.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: EvalSuiteSpec defines a set of formal-verification problems.
+            properties:
+              language:
+                default: Dafny
+                description: Language is the verification language of the problems.
+                enum:
+                - Dafny
+                - Verus
+                type: string
+              problemsConfigMap:
+                description: |-
+                  ProblemsConfigMap names a ConfigMap in the same namespace. Each key is
+                  one problem ID (e.g. "abs.dfy"); its value is the Dafny source the model
+                  works on.
+                minLength: 1
+                type: string
+              taskType:
+                default: Implement
+                description: |-
+                  TaskType says what the model must produce. All problems in a suite share
+                  one task type, so results for code writing and proof writing are never
+                  mixed in one score.
+                enum:
+                - Implement
+                - CompleteProof
+                type: string
+              verifier:
+                default: {}
+                description: |-
+                  Verifier configures how answers are checked. The verifier (Dafny) runs
+                  inside the worker image; see EvalRunSpec.WorkerImage.
+
+                  The default of {} matters: the API server only applies defaults to
+                  fields of objects that exist. Without it, a suite with no "verifier"
+                  key would get no verifier object, and so no default timeout either.
+                properties:
+                  resourceLimit:
+                    description: |-
+                      ResourceLimit is the solver resource budget per proof obligation
+                      (Dafny's --resource-limit). Unlike Timeout, it is deterministic, so it
+                      is the limit that decides verdicts. Calibrate it per suite: run the
+                      reference solutions and set it comfortably above the largest usage.
+                      Unset means the worker's default.
+                    format: int64
+                    minimum: 1
+                    type: integer
+                  timeout:
+                    default: 60s
+                    description: |-
+                      Timeout bounds a single verification. Verifiers can run for a very long
+                      time on hard (or adversarial) proofs, so this must always be enforced.
+
+                      A pointer, so that "not set" can be told apart from "zero". omitempty
+                      does not omit structs: a plain metav1.Duration would be sent by Go
+                      clients as "0s", and the API server only defaults fields that are
+                      missing, so the default would never apply.
+                    type: string
+                type: object
+            required:
+            - problemsConfigMap
+            type: object
+          status:
+            description: EvalSuiteStatus defines the observed state of EvalSuite.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              problemCount:
+                description: ProblemCount is the number of problems found in the ConfigMap.
+                format: int32
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

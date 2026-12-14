@@ -1,0 +1,65 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: eval-operator-manager-role
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - configmaps
+  - pods
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ""
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - watch
+- apiGroups:
+  - evals.kungergely92.dev
+  resources:
+  - evalruns
+  verbs:
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - evals.kungergely92.dev
+  resources:
+  - evalruns/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - evals.kungergely92.dev
+  resources:
+  - evalruns/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - evals.kungergely92.dev
+  resources:
+  - evalsuites
+  verbs:
+  - get
+  - list
+  - watch

@@ -1,0 +1,21 @@
+{{- if and .Values.results.enabled .Values.results.persistence.create }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Values.results.persistence.claimName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eval-operator.labels" . | nindent 4 }}
+  annotations:
+    # Results outlive the release: `helm uninstall` leaves this PVC alone.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    {{- toYaml .Values.results.persistence.accessModes | nindent 4 }}
+  {{- with .Values.results.persistence.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.results.persistence.size }}
+{{- end }}

@@ -1,0 +1,25 @@
+# Two suites over the same verifier, measuring two different things.
+---
+# Implement: the model writes the method body (and any proof annotations
+# it needs) against a fixed specification.
+apiVersion: evals.kungergely92.dev/v1alpha1
+kind: EvalSuite
+metadata:
+  name: dafny-basics
+spec:
+  problemsConfigMap: dafny-basics-problems
+  taskType: Implement
+  verifier:
+    timeout: 60s
+---
+# CompleteProof: the code is given and correct; the model must add the
+# loop invariants (the proof) without changing the code.
+apiVersion: evals.kungergely92.dev/v1alpha1
+kind: EvalSuite
+metadata:
+  name: dafny-proofs
+spec:
+  problemsConfigMap: dafny-proof-problems
+  taskType: CompleteProof
+  verifier:
+    timeout: 60s

@@ -1,0 +1,186 @@
+# Suites for the eval-operator chart: the two default suites plus
+# dafny-hard, ten Implement problems that need loop invariants, sequence
+# reasoning or a given lemma. Every hard problem was checked with a reference
+# solution on Dafny 4.11.0.
+#
+# A `suites` list here replaces the chart default, so the defaults are
+# repeated below. Use with a new run name (EvalRun specs are immutable):
+#
+#   helm upgrade haiku ./charts/eval-operator -n test-ant-api --reuse-values \
+#     -f charts/eval-operator/values-dafny-hard.yaml \
+#     --set evalRun.suite=dafny-hard --set evalRun.name=haiku-dafny-hard-005
+
+suites:
+  - name: dafny-basics
+    taskType: Implement
+    verifier:
+      timeout: 60s
+    problems:
+      abs.dfy: |
+        method Abs(x: int) returns (y: int)
+          ensures y >= 0
+          ensures y == x || y == -x
+        {
+          // IMPLEMENT
+        }
+      max.dfy: |
+        method Max(a: int, b: int) returns (m: int)
+          ensures m >= a && m >= b
+          ensures m == a || m == b
+        {
+          // IMPLEMENT
+        }
+      sum-up-to.dfy: |
+        // Harder: a loop needs an invariant before Dafny accepts it.
+        method SumUpTo(n: nat) returns (s: nat)
+          ensures s == n * (n + 1) / 2
+        {
+          // IMPLEMENT
+        }
+
+  - name: dafny-proofs
+    taskType: CompleteProof
+    verifier:
+      timeout: 60s
+    problems:
+      sum-up-to.dfy: |
+        method SumUpTo(n: nat) returns (s: nat)
+          ensures s == n * (n + 1) / 2
+        {
+          s := 0;
+          var i := 0;
+          while i < n
+          {
+            i := i + 1;
+            s := s + i;
+          }
+        }
+      max-array.dfy: |
+        method MaxArray(a: array<int>) returns (m: int)
+          requires a.Length > 0
+          ensures forall k :: 0 <= k < a.Length ==> a[k] <= m
+          ensures exists k :: 0 <= k < a.Length && a[k] == m
+        {
+          m := a[0];
+          var i := 1;
+          while i < a.Length
+          {
+            if a[i] > m {
+              m := a[i];
+            }
+            i := i + 1;
+          }
+        }
+
+  # Roughly in order of difficulty. Implement bodies cannot declare lemmas,
+  # so problems that need one (fast-power) provide it.
+  - name: dafny-hard
+    taskType: Implement
+    verifier:
+      timeout: 120s
+    problems:
+      binary-search.dfy: |
+        method BinarySearch(a: array<int>, key: int) returns (index: int)
+          requires forall i, j :: 0 <= i < j < a.Length ==> a[i] <= a[j]
+          ensures 0 <= index ==> index < a.Length && a[index] == key
+          ensures index < 0 ==> forall k :: 0 <= k < a.Length ==> a[k] != key
+        {
+          // IMPLEMENT
+        }
+      reverse-array.dfy: |
+        method Reverse(a: array<int>)
+          modifies a
+          ensures forall k :: 0 <= k < a.Length ==> a[k] == old(a[a.Length - 1 - k])
+        {
+          // IMPLEMENT
+        }
+      integer-sqrt.dfy: |
+        method IntegerSqrt(n: nat) returns (r: nat)
+          ensures r * r <= n < (r + 1) * (r + 1)
+        {
+          // IMPLEMENT
+        }
+      is-palindrome.dfy: |
+        method IsPalindrome(s: seq<char>) returns (result: bool)
+          ensures result <==> forall i :: 0 <= i < |s| ==> s[i] == s[|s| - 1 - i]
+        {
+          // IMPLEMENT
+        }
+      gcd.dfy: |
+        function Gcd(a: nat, b: nat): nat
+          decreases b
+        {
+          if b == 0 then a else Gcd(b, a % b)
+        }
+
+        method ComputeGcd(a: nat, b: nat) returns (g: nat)
+          ensures g == Gcd(a, b)
+        {
+          // IMPLEMENT
+        }
+      fib-iterative.dfy: |
+        function Fib(n: nat): nat
+        {
+          if n < 2 then n else Fib(n - 1) + Fib(n - 2)
+        }
+
+        method ComputeFib(n: nat) returns (f: nat)
+          ensures f == Fib(n)
+        {
+          // IMPLEMENT
+        }
+      count-occurrences.dfy: |
+        function Count(s: seq<int>, x: int): nat
+        {
+          if |s| == 0 then 0 else Count(s[..|s| - 1], x) + (if s[|s| - 1] == x then 1 else 0)
+        }
+
+        method CountOccurrences(a: array<int>, x: int) returns (c: nat)
+          ensures c == Count(a[..], x)
+        {
+          // IMPLEMENT
+        }
+      two-sum-sorted.dfy: |
+        method TwoSum(a: array<int>, target: int) returns (i: int, j: int)
+          requires forall p, q :: 0 <= p < q < a.Length ==> a[p] <= a[q]
+          ensures 0 <= i < j < a.Length ==> a[i] + a[j] == target
+          ensures i < 0 ==> forall p, q :: 0 <= p < q < a.Length ==> a[p] + a[q] != target
+          ensures i < 0 || 0 <= i < j < a.Length
+        {
+          // IMPLEMENT
+        }
+      fast-power.dfy: |
+        function Pow(b: int, e: nat): int
+        {
+          if e == 0 then 1 else b * Pow(b, e - 1)
+        }
+
+        lemma PowSquare(b: int, e: nat)
+          ensures Pow(b * b, e) == Pow(b, 2 * e)
+        {
+          if e > 0 {
+            PowSquare(b, e - 1);
+          }
+        }
+
+        // Must run in O(log e) multiplications: halve the exponent each step.
+        method FastPow(b: int, e: nat) returns (r: int)
+          ensures r == Pow(b, e)
+        {
+          // IMPLEMENT
+        }
+      insertion-sort.dfy: |
+        predicate Sorted(a: array<int>, lo: int, hi: int)
+          requires 0 <= lo <= hi <= a.Length
+          reads a
+        {
+          forall i, j :: lo <= i < j < hi ==> a[i] <= a[j]
+        }
+
+        method InsertionSort(a: array<int>)
+          modifies a
+          ensures Sorted(a, 0, a.Length)
+          ensures multiset(a[..]) == multiset(old(a[..]))
+        {
+          // IMPLEMENT
+        }

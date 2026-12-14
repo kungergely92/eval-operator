@@ -1,0 +1,28 @@
+# Each key is one problem. The model gets the file and must replace
+# "// IMPLEMENT" with a body that Dafny can verify against the spec.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dafny-basics-problems
+data:
+  abs.dfy: |
+    method Abs(x: int) returns (y: int)
+      ensures y >= 0
+      ensures y == x || y == -x
+    {
+      // IMPLEMENT
+    }
+  max.dfy: |
+    method Max(a: int, b: int) returns (m: int)
+      ensures m >= a && m >= b
+      ensures m == a || m == b
+    {
+      // IMPLEMENT
+    }
+  sum-up-to.dfy: |
+    // Harder: a loop needs an invariant before Dafny accepts it.
+    method SumUpTo(n: nat) returns (s: nat)
+      ensures s == n * (n + 1) / 2
+    {
+      // IMPLEMENT
+    }

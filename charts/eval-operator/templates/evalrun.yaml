@@ -1,0 +1,54 @@
+{{- if .Values.evalRun.enabled }}
+{{- $model := .Values.evalRun.model }}
+{{- $endpoint := $model.endpoint }}
+{{- $modelName := $model.name }}
+{{- if .Values.fakeModel.enabled }}
+{{- $endpoint = default (printf "http://%s.%s.svc:8000/v1" (include "eval-operator.fakeModelName" .) .Release.Namespace) $endpoint }}
+{{- $modelName = default "fake" $modelName }}
+{{- end }}
+{{- $apiKey := $model.apiKey }}
+{{- if and $apiKey.value (not $apiKey.existingSecret) }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "eval-operator.apiKeySecretName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eval-operator.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  {{ $apiKey.secretKey }}: {{ $apiKey.value | quote }}
+---
+{{- end }}
+apiVersion: evals.kungergely92.dev/v1alpha1
+kind: EvalRun
+metadata:
+  name: {{ .Values.evalRun.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eval-operator.labels" . | nindent 4 }}
+spec:
+  suiteRef:
+    name: {{ .Values.evalRun.suite }}
+  model:
+    endpoint: {{ required "evalRun.model.endpoint is required (or set fakeModel.enabled=true)" $endpoint | quote }}
+    name: {{ required "evalRun.model.name is required (or set fakeModel.enabled=true)" $modelName | quote }}
+    {{- if ne (toString $model.temperature) "" }}
+    temperature: {{ toString $model.temperature | quote }}
+    {{- end }}
+    {{- if or $apiKey.existingSecret $apiKey.value }}
+    apiKeySecretRef:
+      name: {{ include "eval-operator.apiKeySecretName" . }}
+      key: {{ $apiKey.secretKey }}
+    {{- end }}
+  workerImage: {{ include "eval-operator.workerImage" . }}
+  {{- with .Values.evalRun.workerResources }}
+  workerResources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  samplesPerProblem: {{ .Values.evalRun.samplesPerProblem }}
+  maxTurns: {{ .Values.evalRun.maxTurns }}
+  shardSize: {{ .Values.evalRun.shardSize }}
+  maxParallelShards: {{ .Values.evalRun.maxParallelShards }}
+  maxRetriesPerShard: {{ .Values.evalRun.maxRetriesPerShard }}
+{{- end }}

@@ -1,0 +1,27 @@
+{{- range .Values.suites }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .name }}-problems
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "eval-operator.labels" $ | nindent 4 }}
+data:
+  {{- required (printf "suites[%s].problems: a suite needs at least one problem" .name) .problems | toYaml | nindent 2 }}
+---
+apiVersion: evals.kungergely92.dev/v1alpha1
+kind: EvalSuite
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "eval-operator.labels" $ | nindent 4 }}
+spec:
+  problemsConfigMap: {{ .name }}-problems
+  taskType: {{ default "Implement" .taskType }}
+  {{- with .verifier }}
+  verifier:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

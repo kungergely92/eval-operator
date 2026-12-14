@@ -32,3 +32,8 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Downloaded tools (controller-gen, setup-envtest, envtest binaries)
+bin/
+# Results copied from the results PVC
+results/

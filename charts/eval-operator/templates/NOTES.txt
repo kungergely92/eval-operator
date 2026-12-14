@@ -1,0 +1,28 @@
+eval-operator {{ include "eval-operator.image" . }} is running in namespace {{ .Release.Namespace }}.
+Worker image: {{ include "eval-operator.workerImage" . }}
+
+Suites: {{ range $i, $s := .Values.suites }}{{ if $i }}, {{ end }}{{ $s.name }}{{ end }}{{ if not .Values.suites }}none{{ end }}
+  kubectl -n {{ .Release.Namespace }} get evalsuites
+{{- if .Values.evalRun.enabled }}
+
+EvalRun {{ .Values.evalRun.name }} against suite {{ .Values.evalRun.suite }}{{ if .Values.fakeModel.enabled }} (fake model){{ end }}:
+  kubectl -n {{ .Release.Namespace }} get evalrun {{ .Values.evalRun.name }} -w
+  kubectl -n {{ .Release.Namespace }} describe evalrun {{ .Values.evalRun.name }}
+
+A run's spec can't change. For another run, set a new evalRun.name:
+  helm upgrade {{ .Release.Name }} <chart> -n {{ .Release.Namespace }} --reuse-values --set evalRun.name=<new-name>
+{{- else }}
+
+Start a run by enabling one:
+  helm upgrade {{ .Release.Name }} <chart> -n {{ .Release.Namespace }} --reuse-values \
+    --set evalRun.enabled=true \
+    --set evalRun.model.endpoint=<OpenAI-compatible base URL, e.g. http://vllm.vllm.svc:8000/v1> \
+    --set evalRun.model.name=<served model name>
+{{- end }}
+{{- if .Values.results.enabled }}
+
+Full results: PVC {{ .Values.results.persistence.claimName }} (kept on helm uninstall).
+{{- end }}
+
+CRDs are installed from the chart's crds/ folder. Helm doesn't upgrade or
+delete them: after a chart upgrade that changes them, apply crds/ with kubectl.

@@ -1,0 +1,19 @@
+# Full per-sample results: every shard attempt writes
+# <run>/shard-NNN-attempt-N.json and .sessions.jsonl here. Workers mount it
+# by name (the operator's --results-pvc flag), so it must exist in every
+# namespace where you create EvalRuns: apply this file in that namespace.
+#
+# ReadWriteOnce is fine on a single-node cluster such as kind. On a
+# multi-node cluster with maxParallelShards > 1, shard pods can land on
+# different nodes and only one of them can mount an RWO volume: use a
+# storage class that supports ReadWriteMany (NFS, CephFS, EFS, Filestore...).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: eval-results
+spec:
+  accessModes: [ReadWriteOnce]
+  # storageClassName: <your RWX class>
+  resources:
+    requests:
+      storage: 1Gi

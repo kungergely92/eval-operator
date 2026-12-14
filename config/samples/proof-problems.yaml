@@ -1,0 +1,36 @@
+# Proof-completion problems: the implementations are correct, but Dafny
+# can't verify them until someone adds the loop invariants. The model must
+# add them without changing the code.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dafny-proof-problems
+data:
+  sum-up-to.dfy: |
+    method SumUpTo(n: nat) returns (s: nat)
+      ensures s == n * (n + 1) / 2
+    {
+      s := 0;
+      var i := 0;
+      while i < n
+      {
+        i := i + 1;
+        s := s + i;
+      }
+    }
+  max-array.dfy: |
+    method MaxArray(a: array<int>) returns (m: int)
+      requires a.Length > 0
+      ensures forall k :: 0 <= k < a.Length ==> a[k] <= m
+      ensures exists k :: 0 <= k < a.Length && a[k] == m
+    {
+      m := a[0];
+      var i := 1;
+      while i < a.Length
+      {
+        if a[i] > m {
+          m := a[i];
+        }
+        i := i + 1;
+      }
+    }

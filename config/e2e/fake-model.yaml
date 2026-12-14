@@ -1,0 +1,56 @@
+# A deterministic stand-in model server for end-to-end and chaos tests.
+# Expected result for the sample suite (3 problems) with samplesPerProblem N:
+# 3N samples, 2N verified (Abs, SumUpTo), N rejected (Max cheats).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fake-model
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fake-model
+  template:
+    metadata:
+      labels:
+        app: fake-model
+    spec:
+      containers:
+      - name: fake-model
+        image: eval-worker:dev
+        imagePullPolicy: IfNotPresent
+        command: ["/fake-model", "--addr=:8000", "--delay=5s"]
+        ports:
+        - containerPort: 8000
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fake-model
+spec:
+  selector:
+    app: fake-model
+  ports:
+  - port: 8000
+    targetPort: 8000
+---
+apiVersion: evals.kungergely92.dev/v1alpha1
+kind: EvalRun
+metadata:
+  name: e2e-fake-model
+spec:
+  suiteRef:
+    name: dafny-basics
+  model:
+    endpoint: http://fake-model.default.svc.cluster.local:8000/v1
+    name: fake
+  workerImage: eval-worker:dev
+  samplesPerProblem: 2
+  shardSize: 1
+  maxParallelShards: 2
+  # Generous: the chaos test kills worker pods on purpose.
+  maxRetriesPerShard: 10

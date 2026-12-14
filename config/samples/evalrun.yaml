@@ -1,0 +1,27 @@
+apiVersion: evals.kungergely92.dev/v1alpha1
+kind: EvalRun
+metadata:
+  name: qwen-coder-dafny-basics-002
+spec:
+  suiteRef:
+    name: dafny-basics
+  model:
+    # Any OpenAI-compatible endpoint works. vLLM serves one at /v1.
+    # Replace with your own endpoint and the model name it serves.
+    endpoint: http://vllm.default.svc.cluster.local:8000/v1
+    name: Qwen/Qwen2.5-Coder-7B-Instruct
+    # If the endpoint needs an API key, put it in a Secret in this namespace:
+    #   kubectl create secret generic model-api-key --from-literal=key=...
+    # apiKeySecretRef:
+    #   name: model-api-key
+    #   key: key
+  # The worker image contains both the worker program and the Dafny CLI.
+  # `make samples WORKER_IMG=...` replaces this with your image.
+  workerImage: eval-worker:dev
+  samplesPerProblem: 5
+  # Up to 3 answers per sample: after each one that doesn't verify, the model
+  # gets Dafny's feedback and repairs it. 1 means single-shot.
+  maxTurns: 3
+  shardSize: 2
+  maxParallelShards: 2
+  maxRetriesPerShard: 2

@@ -1,0 +1,114 @@
+# Runs the operator in the cluster. Apply after the CRDs and
+# config/rbac/role.yaml:
+#   kubectl apply -f config/crd/bases -f config/rbac -f config/manager
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: eval-operator-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: eval-operator
+  namespace: eval-operator-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: eval-operator-manager
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: eval-operator-manager-role
+subjects:
+- kind: ServiceAccount
+  name: eval-operator
+  namespace: eval-operator-system
+---
+# Leader election uses Leases in the operator's own namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: eval-operator-leader-election
+  namespace: eval-operator-system
+rules:
+- apiGroups: ["coordination.k8s.io"]
+  resources: ["leases"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: [""]
+  resources: ["events"]
+  verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: eval-operator-leader-election
+  namespace: eval-operator-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: eval-operator-leader-election
+subjects:
+- kind: ServiceAccount
+  name: eval-operator
+  namespace: eval-operator-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eval-operator
+  namespace: eval-operator-system
+  labels:
+    app: eval-operator
+spec:
+  # Two replicas with leader election: one reconciles, the other takes over
+  # if it dies. The chaos test relies on this.
+  replicas: 2
+  selector:
+    matchLabels:
+      app: eval-operator
+  template:
+    metadata:
+      labels:
+        app: eval-operator
+    spec:
+      serviceAccountName: eval-operator
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: manager
+        # `make deploy IMG=...` replaces this with your image.
+        image: eval-operator:dev
+        imagePullPolicy: IfNotPresent
+        args:
+        - --leader-elect
+        - --metrics-bind-address=:8080
+        # Workers write full per-sample results (transcripts, sessions.jsonl)
+        # to a PVC with this name in each EvalRun's namespace; see
+        # config/samples/results-pvc.yaml. Remove the flag to keep only the
+        # summary counts in the EvalRun status.
+        - --results-pvc=eval-results
+        ports:
+        - name: metrics
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8081
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]

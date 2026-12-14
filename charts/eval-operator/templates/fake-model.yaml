@@ -1,0 +1,69 @@
+{{- if .Values.fakeModel.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "eval-operator.fakeModelName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eval-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: fake-model
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "eval-operator.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: fake-model
+  template:
+    metadata:
+      labels:
+        {{- include "eval-operator.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: fake-model
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: fake-model
+          image: {{ include "eval-operator.workerImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/fake-model", "--addr=:8000", "--delay={{ .Values.fakeModel.delay }}"]
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          {{- with .Values.fakeModel.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "eval-operator.fakeModelName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eval-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: fake-model
+spec:
+  selector:
+    {{- include "eval-operator.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: fake-model
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+{{- end }}

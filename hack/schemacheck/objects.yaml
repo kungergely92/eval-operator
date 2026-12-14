@@ -1,0 +1,31 @@
+# Objects for scripts/check-schema.sh. Edit freely: break a field and see
+# whether the API server rejects it, or delete fields to see the defaults.
+#
+# Objects are sent in order. Repeating a kind+name sends an update of the
+# earlier one (useful for immutability). Only the CRD schema is checked: the
+# operator isn't running, so references (suiteRef, ConfigMaps) aren't resolved.
+---
+apiVersion: evals.kungergely92.dev/v1alpha1
+kind: EvalSuite
+metadata:
+  name: basics
+spec:
+  problemsConfigMap: basics-problems
+  taskType: Implement
+  language: Dafny
+  verifier:
+    timeout: 60s
+    resourceLimit: 1000000
+---
+apiVersion: evals.kungergely92.dev/v1alpha1
+kind: EvalRun
+metadata:
+  name: run1
+spec:
+  suiteRef:
+    name: basics
+  model:
+    endpoint: http://vllm:8000/v1
+    name: some-model
+  workerImage: eval-worker:dev
+  samplesPerProblem: 1

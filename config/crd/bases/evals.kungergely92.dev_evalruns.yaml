@@ -1,0 +1,388 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.20.0
+  name: evalruns.evals.kungergely92.dev
+spec:
+  group: evals.kungergely92.dev
+  names:
+    kind: EvalRun
+    listKind: EvalRunList
+    plural: evalruns
+    shortNames:
+    - er
+    singular: evalrun
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.shards.total
+      name: Shards
+      type: integer
+    - jsonPath: .status.shards.succeeded
+      name: Done
+      type: integer
+    - jsonPath: .status.results.verifiedSamples
+      name: Verified
+      type: integer
+    - jsonPath: .status.results.totalSamples
+      name: Samples
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: EvalRun evaluates one model against one EvalSuite by running
+          shard Jobs.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              EvalRunSpec defines one evaluation of one model against one suite.
+
+              The spec is immutable: an EvalRun is an experiment record. Changing the
+              model or the suite halfway through would mix results from two different
+              experiments under one name. To change anything, create a new EvalRun.
+            properties:
+              maxParallelShards:
+                default: 4
+                description: |-
+                  MaxParallelShards caps how many shard Jobs run at once, so a big suite
+                  can't overload the model server.
+                format: int32
+                minimum: 1
+                type: integer
+              maxRetriesPerShard:
+                default: 2
+                description: |-
+                  MaxRetriesPerShard is how many times a failed shard is retried.
+
+                  This is a pointer on purpose: 0 is a valid value ("never retry"). With a
+                  plain int32 and omitempty, 0 would be dropped when serialised and the API
+                  server would apply the default instead, silently turning 0 into 2.
+                format: int32
+                minimum: 0
+                type: integer
+              maxTurns:
+                default: 1
+                description: |-
+                  MaxTurns is how many answers the model may give per sample. After each
+                  answer that doesn't verify, the model gets the verifier's feedback and
+                  tries again, until the answer verifies or the turns run out.
+
+                  1 means single-shot: one answer, one verdict. More turns measure (and
+                  record, as training data) the ability to repair a proof from feedback.
+                  A sample's verdict is the verdict of its last answer.
+                format: int32
+                maximum: 20
+                minimum: 1
+                type: integer
+              model:
+                description: Model is the model under evaluation.
+                properties:
+                  apiKeySecretRef:
+                    description: APIKeySecretRef optionally points to a Secret key
+                      holding an API key.
+                    properties:
+                      key:
+                        description: The key of the secret to select from.  Must be
+                          a valid secret key.
+                        type: string
+                      name:
+                        default: ""
+                        description: |-
+                          Name of the referent.
+                          This field is effectively required, but due to backwards compatibility is
+                          allowed to be empty. Instances of this type with an empty value here are
+                          almost certainly wrong.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        type: string
+                      optional:
+                        description: Specify whether the Secret or its key must be
+                          defined
+                        type: boolean
+                    required:
+                    - key
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  endpoint:
+                    description: |-
+                      Endpoint is the base URL of an OpenAI-compatible API, for example a
+                      vLLM server. Later this can be complemented by a ModelServerRef whose
+                      vLLM deployment the operator manages itself.
+                    pattern: ^https?://
+                    type: string
+                  name:
+                    description: Name is the model name sent in API requests.
+                    minLength: 1
+                    type: string
+                  temperature:
+                    description: |-
+                      Temperature is the sampling temperature sent with every request, as a
+                      decimal string (floats are discouraged in Kubernetes APIs). Unset means
+                      0 with one sample per problem and 0.8 with more. "none" sends no
+                      temperature at all, so the API's default applies: some models reject the
+                      parameter (for example Claude models with extended thinking).
+                    pattern: ^(none|[0-9]+(\.[0-9]+)?)$
+                    type: string
+                required:
+                - endpoint
+                - name
+                type: object
+              samplesPerProblem:
+                default: 1
+                description: |-
+                  SamplesPerProblem is how many completions to request per problem
+                  (needed for pass@k with k > 1).
+                format: int32
+                minimum: 1
+                type: integer
+              shardSize:
+                default: 10
+                description: ShardSize is the number of problems handled by one worker
+                  Job.
+                format: int32
+                minimum: 1
+                type: integer
+              suiteRef:
+                description: SuiteRef names the EvalSuite (in the same namespace)
+                  to run.
+                properties:
+                  name:
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              workerImage:
+                description: |-
+                  WorkerImage runs one shard: it prompts the model for each problem,
+                  runs the verifier on the answer and writes the results. It must contain
+                  the Dafny CLI.
+
+                  One image for both jobs is a deliberate trade-off. The worker needs
+                  network access to reach the model, and containers in a pod share one
+                  network, so a separate verifier container would not be more isolated.
+                  `dafny verify` analyses code without executing it, so the main risks are
+                  runaway time and memory: the verifier timeout and the Job's resource
+                  limits cover those.
+                minLength: 1
+                type: string
+              workerResources:
+                description: |-
+                  WorkerResources sets the CPU and memory of each worker pod. The memory
+                  limit also bounds the verifier: a proof search that runs away is killed
+                  instead of starving the node. Unset means the operator's defaults.
+                properties:
+                  claims:
+                    description: |-
+                      Claims lists the names of resources, defined in spec.resourceClaims,
+                      that are used by this container.
+
+                      This field depends on the
+                      DynamicResourceAllocation feature gate.
+
+                      This field is immutable. It can only be set for containers.
+                    items:
+                      description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                      properties:
+                        name:
+                          description: |-
+                            Name must match the name of one entry in pod.spec.resourceClaims of
+                            the Pod where this field is used. It makes that resource available
+                            inside a container.
+                          type: string
+                        request:
+                          description: |-
+                            Request is the name chosen for a request in the referenced claim.
+                            If empty, everything from the claim is made available, otherwise
+                            only the result of this request.
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  limits:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: |-
+                      Limits describes the maximum amount of compute resources allowed.
+                      More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                    type: object
+                  requests:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: |-
+                      Requests describes the minimum amount of compute resources required.
+                      If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                      otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                      More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                    type: object
+                type: object
+            required:
+            - model
+            - suiteRef
+            - workerImage
+            type: object
+            x-kubernetes-validations:
+            - message: 'spec is immutable: create a new EvalRun instead'
+              rule: self == oldSelf
+          status:
+            description: EvalRunStatus defines the observed state of EvalRun.
+            properties:
+              completionTime:
+                format: date-time
+                type: string
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              observedGeneration:
+                description: ObservedGeneration is the .metadata.generation this status
+                  describes.
+                format: int64
+                type: integer
+              phase:
+                description: |-
+                  EvalRunPhase is a coarse summary of the run, for humans and `kubectl get`.
+                  Controllers and tools should rely on Conditions.
+                enum:
+                - Pending
+                - Running
+                - Succeeded
+                - Failed
+                type: string
+              results:
+                description: |-
+                  Results is a summary only. Full per-sample results belong in object
+                  storage (ResultsURI): a Kubernetes object is capped at about 1.5 MiB in
+                  etcd, and a large status slows down every watcher of this resource.
+                properties:
+                  totalSamples:
+                    format: int32
+                    type: integer
+                  verifiedSamples:
+                    format: int32
+                    type: integer
+                type: object
+              resultsURI:
+                description: ResultsURI points to the full results, e.g. s3://evals/<namespace>/<run>/.
+                type: string
+              shards:
+                description: Shards counts shard Jobs by state.
+                properties:
+                  failed:
+                    format: int32
+                    type: integer
+                  pending:
+                    format: int32
+                    type: integer
+                  running:
+                    format: int32
+                    type: integer
+                  succeeded:
+                    format: int32
+                    type: integer
+                  total:
+                    format: int32
+                    type: integer
+                type: object
+              startTime:
+                format: date-time
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

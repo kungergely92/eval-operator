@@ -1,0 +1,235 @@
+# Default values for eval-operator.
+#
+# Quick start against your own model:
+#   helm install evals ./charts/eval-operator -n evals --create-namespace \
+#     --set evalRun.enabled=true \
+#     --set evalRun.model.endpoint=http://vllm.vllm.svc.cluster.local:8000/v1 \
+#     --set evalRun.model.name=Qwen/Qwen2.5-Coder-7B-Instruct
+#
+# Smoke test without a GPU (the bundled fake model):
+#   helm install evals ./charts/eval-operator -n evals --create-namespace \
+#     --set fakeModel.enabled=true --set evalRun.enabled=true
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Pull secrets for a private registry, used by the operator and fake model
+# pods. Each entry: {name: <secret>}, a Secret in the release namespace.
+# Worker Jobs run under their namespace's `default` ServiceAccount and don't
+# take pull secrets from the EvalRun, so for a private worker image attach the
+# secret to that account:
+#   kubectl -n <ns> patch serviceaccount default \
+#     -p '{"imagePullSecrets": [{"name": "<secret>"}]}'
+imagePullSecrets: []
+
+# --- Operator ---------------------------------------------------------------
+
+image:
+  repository: ghcr.io/kungergely92/eval-operator
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+operator:
+  # More than one replica needs leader election (on by default).
+  replicas: 1
+  leaderElection: true
+  # Zap log level: debug, info or error.
+  logLevel: info
+  # Extra command-line flags for the operator.
+  extraArgs: []
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+serviceAccount:
+  create: true
+  # Defaults to the release's full name.
+  name: ""
+  annotations: {}
+
+# The operator's Prometheus metrics endpoint.
+metrics:
+  port: 8080
+  service:
+    # Create a Service in front of the metrics port, for scraping.
+    enabled: false
+    port: 8080
+
+# --- Worker -----------------------------------------------------------------
+
+# The image every shard Job runs: the worker program plus the Dafny CLI. Also
+# used for the fake model. It is linux/amd64 only (Dafny ships x64 Linux
+# builds only).
+worker:
+  image:
+    repository: ghcr.io/kungergely92/eval-worker
+    # Defaults to the chart's appVersion.
+    tag: ""
+
+# --- Results ----------------------------------------------------------------
+
+# Full per-sample results (answers, verifier output, transcripts and
+# sessions.jsonl for fine-tuning) go to a PVC. Workers mount it by name in
+# their EvalRun's namespace, so for EvalRuns in other namespaces, create a PVC
+# with the same name there. Disabled: only the summary counts in the EvalRun
+# status are kept.
+results:
+  enabled: true
+  persistence:
+    # Create the PVC in the release namespace. Set to false to use an
+    # existing claim called `claimName`.
+    create: true
+    claimName: eval-results
+    # Use a ReadWriteMany class on multi-node clusters: shard pods on
+    # different nodes can't share a ReadWriteOnce volume.
+    storageClassName: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 1Gi
+
+# --- Problems ---------------------------------------------------------------
+
+# Each suite becomes a ConfigMap of problems (<name>-problems) and an
+# EvalSuite. Keys are problem IDs, values are Dafny sources. Replace or extend
+# the list with your own; set `suites: []` for none.
+#   taskType: Implement      the model writes the body marked "// IMPLEMENT"
+#                            against a fixed specification
+#   taskType: CompleteProof  the code is given; the model adds the missing
+#                            proof annotations without changing the code
+#   verifier.timeout         wall-clock limit per verification
+#   verifier.resourceLimit   Dafny --resource-limit per proof obligation
+#                            (deterministic; unset: the worker's default)
+suites:
+  - name: dafny-basics
+    taskType: Implement
+    verifier:
+      timeout: 60s
+    problems:
+      abs.dfy: |
+        method Abs(x: int) returns (y: int)
+          ensures y >= 0
+          ensures y == x || y == -x
+        {
+          // IMPLEMENT
+        }
+      max.dfy: |
+        method Max(a: int, b: int) returns (m: int)
+          ensures m >= a && m >= b
+          ensures m == a || m == b
+        {
+          // IMPLEMENT
+        }
+      sum-up-to.dfy: |
+        // Harder: a loop needs an invariant before Dafny accepts it.
+        method SumUpTo(n: nat) returns (s: nat)
+          ensures s == n * (n + 1) / 2
+        {
+          // IMPLEMENT
+        }
+
+  - name: dafny-proofs
+    taskType: CompleteProof
+    verifier:
+      timeout: 60s
+    problems:
+      sum-up-to.dfy: |
+        method SumUpTo(n: nat) returns (s: nat)
+          ensures s == n * (n + 1) / 2
+        {
+          s := 0;
+          var i := 0;
+          while i < n
+          {
+            i := i + 1;
+            s := s + i;
+          }
+        }
+      max-array.dfy: |
+        method MaxArray(a: array<int>) returns (m: int)
+          requires a.Length > 0
+          ensures forall k :: 0 <= k < a.Length ==> a[k] <= m
+          ensures exists k :: 0 <= k < a.Length && a[k] == m
+        {
+          m := a[0];
+          var i := 1;
+          while i < a.Length
+          {
+            if a[i] > m {
+              m := a[i];
+            }
+            i := i + 1;
+          }
+        }
+
+# --- Fake model -------------------------------------------------------------
+
+# A deterministic stand-in for an OpenAI-compatible model server (from the
+# worker image), for trying the operator without a GPU. Against the
+# dafny-basics suite with samplesPerProblem N: its first answer to Max cheats
+# and is rejected, so with maxTurns: 1, 2N of 3N samples verify; with
+# maxTurns >= 2 it repairs Max on the second turn and all 3N verify.
+fakeModel:
+  enabled: false
+  # Delay before each answer, to make runs observable.
+  delay: 5s
+  resources:
+    requests:
+      cpu: 50m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+# --- EvalRun ----------------------------------------------------------------
+
+# One EvalRun created with the release. An EvalRun's spec is immutable (it's
+# an experiment record): to run again with other settings, change
+# `evalRun.name` as well, and `helm upgrade` replaces the old run with a new
+# one. Results already written to the PVC stay.
+evalRun:
+  enabled: false
+  name: dafny-basics-001
+  # The suite to run (one of `suites`, or an EvalSuite you created).
+  suite: dafny-basics
+  model:
+    # Base URL of an OpenAI-compatible API, e.g. vLLM's /v1. Required, except
+    # with fakeModel.enabled, where it defaults to the fake model's Service.
+    endpoint: ""
+    # Model name sent in requests (vLLM: the served model name). Required,
+    # except with fakeModel.enabled ("fake").
+    name: ""
+    # Sampling temperature, e.g. "0.8". Empty: 0 with one sample per problem,
+    # 0.8 with more. "none": send no temperature, for models that reject the
+    # parameter (Claude models with extended thinking, such as Haiku 5.5).
+    temperature: ""
+    # Optional API key, read from a Secret in the release namespace.
+    apiKey:
+      # Name of an existing Secret...
+      existingSecret: ""
+      # ...or a key to create a Secret from (stored in the release; prefer
+      # existingSecret outside of experiments).
+      value: ""
+      # Key in the Secret that holds the API key.
+      secretKey: api-key
+  # Completions per problem (pass@k needs k > 1).
+  samplesPerProblem: 5
+  # Answers per sample: after each one that doesn't verify, the model gets
+  # Dafny's feedback and repairs it. 1 means single-shot.
+  maxTurns: 3
+  # Problems per shard Job.
+  shardSize: 2
+  # Shard Jobs running at once; keeps a big suite from overloading the model.
+  maxParallelShards: 2
+  # Retries per failed shard (infrastructure failures, not wrong answers).
+  maxRetriesPerShard: 2
+  # CPU and memory per worker pod. Empty: the operator's defaults
+  # (requests 1 CPU / 1Gi, limits 2 CPU / 4Gi).
+  workerResources: {}
