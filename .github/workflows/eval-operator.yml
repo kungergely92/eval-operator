@@ -67,10 +67,16 @@ jobs:
     strategy:
       matrix:
         include:
+          # Each tag is a multi-arch manifest list: a node pulls the entry for
+          # its own architecture.
           - name: eval-operator
             dockerfile: Dockerfile
+            platforms: linux/amd64,linux/arm64
+          # amd64 only: Dafny publishes Linux release builds for x64 only (see
+          # Dockerfile.worker).
           - name: eval-worker
             dockerfile: Dockerfile.worker
+            platforms: linux/amd64
     steps:
       - uses: actions/checkout@v4
 
@@ -99,7 +105,7 @@ jobs:
         with:
           context: .
           file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64
+          platforms: ${{ matrix.platforms }}
           push: ${{ startsWith(github.ref, 'refs/tags/v') }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
